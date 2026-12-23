@@ -39,11 +39,10 @@ public class SplitCreeper {
         event.getSource().getDirectEntity().remove();
 
         UUID group = UUID.randomUUID();
-        boolean giant = creeper.getRandom().nextInt(10) == 0;
         // 0 = head, 1 = body, 2..5 = legs
         for (int kind = 0; kind < 6; kind++) {
             CreeperPartEntity part = new CreeperPartEntity(PART.get(), creeper.level);
-            part.setup(kind, group, giant);
+            part.setup(kind, group);
             part.moveTo(creeper.getX(), creeper.getY() + (kind == 0 ? 1.2 : kind == 1 ? 0.6 : 0.1), creeper.getZ(), creeper.yRot, 0);
             double angle = Math.PI * 2 * kind / 6;
             part.setDeltaMovement(Math.cos(angle) * 0.25, 0.35, Math.sin(angle) * 0.25);

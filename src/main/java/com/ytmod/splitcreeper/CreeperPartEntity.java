@@ -2,6 +2,7 @@ package com.ytmod.splitcreeper;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.MoverType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.AbstractArrowEntity;
@@ -27,7 +28,7 @@ import java.util.UUID;
 public class CreeperPartEntity extends Entity {
     private static final DataParameter<Integer> KIND = EntityDataManager.defineId(CreeperPartEntity.class, DataSerializers.INT);
     private static final DataParameter<Integer> FUSE = EntityDataManager.defineId(CreeperPartEntity.class, DataSerializers.INT);
-    private static final DataParameter<Boolean> GIANT = EntityDataManager.defineId(CreeperPartEntity.class, DataSerializers.BOOLEAN);
+    private static final DataParameter<Boolean> LATCHED = EntityDataManager.defineId(CreeperPartEntity.class, DataSerializers.BOOLEAN);
     private UUID group = UUID.randomUUID();
     private int age;
 
@@ -35,21 +36,20 @@ public class CreeperPartEntity extends Entity {
         super(type, world);
     }
 
-    public void setup(int kind, UUID group, boolean giant) {
+    public void setup(int kind, UUID group) {
         entityData.set(KIND, kind);
-        entityData.set(GIANT, giant);
         this.group = group;
     }
 
     public int getKind() { return entityData.get(KIND); }
     public int getFuse() { return entityData.get(FUSE); }
-    public boolean isGiant() { return entityData.get(GIANT); }
+    public boolean isLatched() { return entityData.get(LATCHED); }
 
     @Override
     protected void defineSynchedData() {
         entityData.define(KIND, 0);
         entityData.define(FUSE, -1);
-        entityData.define(GIANT, false);
+        entityData.define(LATCHED, false);
     }
 
     private List<CreeperPartEntity> family() {
@@ -68,16 +68,24 @@ public class CreeperPartEntity extends Entity {
         if (body == null) { remove(); return; }
 
         PlayerEntity player = level.getNearestPlayer(getX(), getY(), getZ(), 32, EntityPredicates.NO_CREATIVE_OR_SPECTATOR);
-        boolean latched = player != null && age > 60 && distanceTo(player) < 1.5F;
+        boolean latched = player != null && age > 60 && distanceTo(player) < 1.6F;
+        entityData.set(LATCHED, latched);
 
         if (latched) {
-            // The "hug": stick around the player and slow them down
-            double angle = Math.PI * 2 * getKind() / 6;
-            setPos(player.getX() + Math.cos(angle) * 0.45,
-                    player.getY() + (getKind() == 0 ? 1.3 : getKind() == 1 ? 0.6 : 0.1),
-                    player.getZ() + Math.sin(angle) * 0.45);
+            // Grab the player: head in the face, body on the chest, legs around the waist and knees
+            double rad = Math.toRadians(player.yRot);
+            Vector3d forward = new Vector3d(-Math.sin(rad), 0, Math.cos(rad));
+            Vector3d right = new Vector3d(-Math.cos(rad), 0, -Math.sin(rad));
+            int kind = getKind();
+            double front = kind == 0 ? 0.65 : kind == 1 ? 0.4 : (kind < 4 ? 0.3 : -0.3);
+            double side = kind < 2 ? 0 : (kind % 2 == 0 ? 0.35 : -0.35);
+            double up = kind == 0 ? 1.3 : kind == 1 ? 0.5 : (kind < 4 ? 0.8 : 0.3);
+            Vector3d pos = player.position().add(forward.scale(front)).add(right.scale(side));
+            setPos(pos.x, player.getY() + up, pos.z);
+            // Always face the player
+            yRot = (float) (Math.atan2(player.getZ() - pos.z, player.getX() - pos.x) * 180 / Math.PI) - 90;
             setDeltaMovement(Vector3d.ZERO);
-            player.addEffect(new EffectInstance(Effects.MOVEMENT_SLOWDOWN, 10, 1));
+            player.addEffect(new EffectInstance(Effects.MOVEMENT_SLOWDOWN, 10, 3));
         } else {
             crawl(player, body);
         }
@@ -93,7 +101,7 @@ public class CreeperPartEntity extends Entity {
         Entity target = age < 60 && getKind() != 1 ? body : player;
 
         if (age > 30 && target != null && distanceTo(target) > 0.7F && onGround) {
-            double speed = getKind() == 0 ? 0.18 : getKind() == 1 ? 0.09 : 0.22;
+            double speed = getKind() == 0 ? 0.18 : getKind() == 1 ? 0.14 : 0.22;
             Vector3d dir = new Vector3d(target.getX() - getX(), 0, target.getZ() - getZ()).normalize();
             x = dir.x * speed;
             z = dir.z * speed;
@@ -108,7 +116,7 @@ public class CreeperPartEntity extends Entity {
     private void tickFuse(boolean latched) {
         int fuse = getFuse();
         if (fuse < 0) {
-            if (latched || age > 240) {
+            if (latched || age > 600) {
                 entityData.set(FUSE, 40);
                 playSound(SoundEvents.CREEPER_PRIMED, 1.5F, 0.8F);
             }
@@ -122,15 +130,18 @@ public class CreeperPartEntity extends Entity {
     private void explode() {
         Explosion.Mode mode = ForgeEventFactory.getMobGriefingEvent(level, this)
                 ? Explosion.Mode.DESTROY : Explosion.Mode.NONE;
+        // Anyone the body is holding dies
+        PlayerEntity victim = level.getNearestPlayer(getX(), getY(), getZ(), 2.5, EntityPredicates.NO_CREATIVE_OR_SPECTATOR);
+        if (victim != null) victim.hurt(DamageSource.explosion((LivingEntity) null), 1000.0F);
         for (CreeperPartEntity p : family()) p.remove();
-        level.explode(this, getX(), getY() + 0.3, getZ(), isGiant() ? 5.0F : 3.0F, mode);
+        level.explode(this, getX(), getY() + 0.3, getZ(), 3.0F, mode);
     }
 
     // Shooting or hitting a part destroys it; hitting the body delays the blast
     @Override
     public boolean hurt(DamageSource source, float amount) {
         boolean fromPlayer = source.getEntity() instanceof PlayerEntity;
-        if (level.isClientSide || removed || !fromPlayer) return false;
+        if (level.isClientSide || removed || !fromPlayer || isLatched()) return false;
         if (source.getDirectEntity() instanceof AbstractArrowEntity) source.getDirectEntity().remove();
         playSound(SoundEvents.CREEPER_HURT, 1.0F, 1.4F);
         if (getKind() != 1) remove();
@@ -144,7 +155,7 @@ public class CreeperPartEntity extends Entity {
     @Override
     protected void readAdditionalSaveData(CompoundNBT tag) {
         entityData.set(KIND, tag.getInt("Kind"));
-        entityData.set(GIANT, tag.getBoolean("Giant"));
+        entityData.set(LATCHED, tag.getBoolean("Latched"));
         if (tag.hasUUID("Group")) group = tag.getUUID("Group");
         age = tag.getInt("Age");
     }
@@ -152,7 +163,7 @@ public class CreeperPartEntity extends Entity {
     @Override
     protected void addAdditionalSaveData(CompoundNBT tag) {
         tag.putInt("Kind", getKind());
-        tag.putBoolean("Giant", isGiant());
+        tag.putBoolean("Latched", isLatched());
         tag.putUUID("Group", group);
         tag.putInt("Age", age);
     }

@@ -15,7 +15,7 @@ public class CreeperPartRenderer extends EntityRenderer<CreeperPartEntity> {
     private static final ResourceLocation TEXTURE = new ResourceLocation("textures/entity/creeper/creeper.png");
     private final ModelRenderer head = box(0, 0, 8, 8, 8);
     private final ModelRenderer body = box(16, 16, 8, 12, 4);
-    private final ModelRenderer leg = box(0, 16, 4, 6, 4);
+    private final ModelRenderer leg = hip(box(0, 16, 4, 6, 4));
 
     public CreeperPartRenderer(EntityRendererManager manager) {
         super(manager);
@@ -28,17 +28,38 @@ public class CreeperPartRenderer extends EntityRenderer<CreeperPartEntity> {
         return part;
     }
 
+    // Moves the pivot of a leg from the foot to the hip
+    private static ModelRenderer hip(ModelRenderer ignored) {
+        ModelRenderer part = new ModelRenderer(64, 32, 0, 16);
+        part.addBox(-2, 0, -2, 4, 6, 4);
+        part.setPos(0, 18, 0);
+        return part;
+    }
+
     @Override
     public void render(CreeperPartEntity e, float yaw, float partial, MatrixStack stack, IRenderTypeBuffer buffer, int light) {
         stack.pushPose();
-        float size = e.isGiant() ? 1.8F : 1.0F;
-        stack.scale(size, size, size);
         stack.mulPose(Vector3f.YP.rotationDegrees(180 - e.yRot));
         stack.scale(-1, -1, 1);
         stack.translate(0, -1.5, 0);
 
         ModelRenderer model = e.getKind() == 0 ? head : e.getKind() == 1 ? body : leg;
-        model.zRot = (float) Math.sin((e.tickCount + partial) * 0.5F + e.getKind()) * 0.2F;
+        float time = e.tickCount + partial;
+        model.xRot = 0;
+        model.zRot = 0;
+        if (e.isLatched()) {
+            // Struggling grip
+            model.zRot = (float) Math.sin(time * 1.8F + e.getKind()) * 0.15F;
+            if (e.getKind() >= 2) model.xRot = -1.2F;
+        } else if (e.getKind() >= 2) {
+            // Running legs, swinging from the hip
+            model.xRot = (float) Math.sin(time * 0.9F + e.getKind() * 1.6F) * 0.9F;
+        } else if (e.getKind() == 1) {
+            // The body drags itself, leaning forward
+            model.xRot = 0.7F + (float) Math.sin(time * 0.4F) * 0.25F;
+        } else {
+            model.zRot = (float) Math.sin(time * 0.6F) * 0.35F;
+        }
 
         boolean flash = e.getFuse() >= 0 && (e.getFuse() / 4) % 2 == 0;
         int overlay = OverlayTexture.pack(OverlayTexture.u(flash ? 1.0F : 0.0F), OverlayTexture.v(false));
