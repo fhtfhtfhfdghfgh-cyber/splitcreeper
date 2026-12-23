@@ -1,0 +1,8 @@
+modLoader="javafml"
+loaderVersion="[36,)"
+license="All rights reserved"
+[[mods]]
+modId="splitcreeper"
+version="1.0"
+displayName="Split Creeper"
+description="Shoot a creeper with an arrow... and regret it."
