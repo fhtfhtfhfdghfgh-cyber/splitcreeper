@@ -10,6 +10,6 @@ import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 public class ClientSetup {
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
-        RenderingRegistry.registerEntityRenderingHandler(SplitCreeper.PART.get(), CreeperPartRenderer::new);
+        RenderingRegistry.registerEntityRenderingHandler(SplitCreeper.HAND.get(), LavaHandRenderer::new);
     }
 }
