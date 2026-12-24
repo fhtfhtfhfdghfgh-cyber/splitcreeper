@@ -10,6 +10,7 @@ import net.minecraft.network.datasync.DataParameter;
 import net.minecraft.network.datasync.DataSerializers;
 import net.minecraft.network.datasync.EntityDataManager;
 import net.minecraft.particles.ParticleTypes;
+import net.minecraft.potion.EffectInstance;
 import net.minecraft.potion.Effects;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.DamageSource;
@@ -80,7 +81,7 @@ public class LavaHandEntity extends Entity {
         if (level.isClientSide) return;
         age++;
         PlayerEntity player = target == null ? null : level.getPlayerByUUID(target);
-        if (player == null || !player.isAlive() || age > 400) { remove(); return; }
+        if (player == null || !player.isAlive() || age > 600) { remove(); return; }
 
         Vector3d home = Vector3d.atCenterOf(getAnchor());
         ServerWorld world = (ServerWorld) level;
@@ -100,13 +101,30 @@ public class LavaHandEntity extends Entity {
         world.sendParticles(ParticleTypes.FLAME, getX(), getY(), getZ(), 6, 0.2, 0.2, 0.2, 0.01);
         Vector3d neck = player.position().add(0, 1.2, 0);
 
-        if (!grabbed) {
-            Vector3d way = neck.subtract(position());
-            Vector3d step = way.length() > 0.6 ? way.normalize().scale(0.6) : way;
-            setPos(getX() + step.x, getY() + step.y, getZ() + step.z);
-            if (position().distanceTo(neck) < 0.7) {
-                grabbed = true;
-                playSound(SoundEvents.ENDERMAN_SCREAM, 2.0F, 0.5F);
+        if (!grabbed && age < 80) {
+            // Rise two blocks straight out of the lava
+            double rise = Math.min(1.0, (age - 40) / 40.0) * 2.5;
+            setPos(home.x, home.y + rise, home.z);
+        } else if (!grabbed) {
+            Vector3d side = new Vector3d(-(neck.z - home.z), 0, neck.x - home.x).normalize();
+            if (age < 120) {
+                // Sway left and right, looking for the player
+                double swing = Math.sin((age - 80) * 0.16) * 1.3;
+                setPos(home.x + side.x * swing, home.y + 2.5 + Math.sin(age * 0.3) * 0.25, home.z + side.z * swing);
+                if (age % 20 == 0) playSound(SoundEvents.WITHER_AMBIENT, 2.5F, 0.5F);
+            } else {
+                // Creep toward the player, waving
+                Vector3d way = neck.subtract(position());
+                double speed = way.length() > 8 ? 0.3 : 0.12;
+                Vector3d step = way.length() > speed ? way.normalize().scale(speed) : way;
+                double wave = Math.sin(age * 0.25) * 0.12;
+                setPos(getX() + step.x + side.x * wave, getY() + step.y, getZ() + step.z + side.z * wave);
+                player.addEffect(new EffectInstance(Effects.MOVEMENT_SLOWDOWN, 10, 2));
+                if (age % 15 == 0) playSound(SoundEvents.NOTE_BLOCK_BASEDRUM, 2.0F, 0.5F);
+                if (position().distanceTo(neck) < 0.8) {
+                    grabbed = true;
+                    playSound(SoundEvents.ENDERMAN_SCREAM, 2.0F, 0.5F);
+                }
             }
         } else {
             // Drag the player into the lava
