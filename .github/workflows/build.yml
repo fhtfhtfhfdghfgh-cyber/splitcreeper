@@ -5,6 +5,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: fix duplicate names
+        run: |
+          find src -name '* (*).java' | sort -V | while read -r f; do
+            base="${f% (*}.java"
+            if [ ! -f "$base" ] || [ "$(git log -1 --format=%ct -- "$f")" -ge "$(git log -1 --format=%ct -- "$base")" ]; then
+              mv -f "$f" "$base"
+            else
+              rm "$f"
+            fi
+          done
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '8' }
       - uses: gradle/actions/setup-gradle@v4
